@@ -168,6 +168,12 @@ footer{margin-top:2rem;font-size:.78rem;color:var(--muted);line-height:1.6}
       <input type="range" id="pitch" min="0.6" max="1.4" step="0.05" value="1"></div>
   </div>
   <button class="small ghost" id="testVoice" style="margin-top:.7rem">Test this voice</button>
+  <p class="notice"><strong>Voice sounding robotic?</strong> Voices marked “Natural” or
+    “Enhanced” are far better. On a Windows computer, open this page in the
+    <strong>Microsoft Edge</strong> browser — its free “Natural” voices are excellent.
+    On iPhone/iPad: Settings → Accessibility → Spoken Content → Voices → English →
+    download an <strong>Enhanced or Premium</strong> Australian voice, then reload this page.
+    For a truly human voice, connect the premium option below.</p>
 </div>
 
 <!-- 2e. Optional premium voice via ElevenLabs (natural / cloned voice) -->
@@ -361,11 +367,18 @@ function loadVoices() {
     sel.innerHTML = "<option>No voices found yet — try again in a moment</option>";
     return;
   }
-  // Put English voices first, Australian English at the very top.
-  const sorted = [...deviceVoices].sort((a, b) => {
-    const score = v => (v.lang === "en-AU" ? 0 : v.lang.startsWith("en") ? 1 : 2);
-    return score(a) - score(b);
-  });
+  // Rank voices by quality first (Natural / Enhanced / Neural voices are far less
+  // robotic), then by language (Australian English at the very top).
+  const qualityScore = (v) => {
+    const n = v.name.toLowerCase();
+    if (/(natural|enhanced|premium|neural|siri)/.test(n)) return 0;  // best
+    if (/(google|samantha|karen|catherine|matilda)/.test(n)) return 1; // good
+    return 2;                                                          // basic
+  };
+  const langScore = (v) => (v.lang === "en-AU" ? 0 : v.lang.startsWith("en") ? 1 : 2);
+  const sorted = [...deviceVoices].sort((a, b) =>
+    (qualityScore(a) - qualityScore(b)) || (langScore(a) - langScore(b))
+  );
   sorted.forEach(v => {
     const opt = document.createElement("option");
     opt.value = v.name;

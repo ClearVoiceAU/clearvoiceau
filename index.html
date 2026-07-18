@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- ============================================================
+     CLEARVOICE — Whisper-to-Voice Web App (Prototype v1.0)
+     ============================================================
+     WHAT THIS FILE IS:
+     This single file contains the entire app: the layout (HTML),
+     the styling (CSS) and the behaviour (JavaScript).
+     It runs in any modern web browser on phone, tablet, laptop
+     or desktop — Apple or Android — with no installation.
+
+     The file is organised into numbered sections. The companion
+     document "ClearVoice — Code Explained in Plain English"
+     walks through each numbered section.
+
+     SECTION MAP:
+       1. Page setup and styling (CSS)
+       2. Page layout (HTML)
+       3. App behaviour (JavaScript)
+          3a. Listening to the whisper (speech recognition)
+          3b. Speaking aloud (built-in device voices)
+          3c. Premium natural voice (ElevenLabs, optional)
+          3d. Type-to-speak and quick phrases
+          3e. Helpers, error handling and safety nets
+     ============================================================ -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ClearVoice — speak with a whisper</title>
+<style>
+/* ============================================================
+   SECTION 1 — STYLING (CSS)
+   Colours, sizes and fonts. Changing things here changes how
+   the app LOOKS, never how it WORKS. Safe to experiment.
+   ============================================================ */
+:root{
+  /* The app's colour palette, named so they're easy to change */
+  --ink:#132433;        /* deep blue-black text */
+  --paper:#F7F9F8;      /* soft off-white background */
+  --card:#FFFFFF;       /* white panels */
+  --teal:#0E7C7B;       /* main action colour */
+  --teal-dark:#0A5B5A;
+  --amber:#E8A33D;      /* "speaking now" colour */
+  --line:#DCE4E2;       /* subtle borders */
+  --muted:#5B6B75;      /* secondary text */
+  --danger:#B4453B;     /* error text */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{font-size:17px}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:var(--paper);color:var(--ink);
+  min-height:100vh;padding-bottom:4rem;
+}
+.wrap{max-width:760px;margin:0 auto;padding:1rem}
+header{padding:1.6rem 0 1rem}
+header h1{font-size:1.7rem;letter-spacing:-0.02em}
+header h1 .dot{color:var(--teal)}
+header p{color:var(--muted);margin-top:.3rem;font-size:.95rem}
+
+/* The big talk button — deliberately huge so it's easy to press */
+#talkBtn{
+  display:block;width:100%;padding:1.6rem;border:none;border-radius:20px;
+  background:var(--teal);color:#fff;font-size:1.35rem;font-weight:700;
+  cursor:pointer;transition:background .2s, transform .1s;
+  -webkit-tap-highlight-color:transparent;
+}
+#talkBtn:active{transform:scale(.99)}
+#talkBtn.listening{background:var(--amber);color:var(--ink)}
+#talkBtn:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+
+/* Pulsing ring shown while the app is listening */
+.pulse{display:inline-block;width:.8em;height:.8em;border-radius:50%;
+  background:currentColor;margin-right:.5em;vertical-align:-1px}
+.listening .pulse{animation:pulse 1.2s infinite}
+@keyframes pulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.listening .pulse{animation:none}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:1.1rem;margin-top:1rem}
+.card h2{font-size:1.02rem;margin-bottom:.6rem}
+.card h2 span{color:var(--muted);font-weight:400;font-size:.85rem}
+
+/* The live transcript area */
+#transcript{min-height:4.5rem;font-size:1.25rem;line-height:1.5;
+  white-space:pre-wrap;word-wrap:break-word}
+#interim{color:var(--muted);font-style:italic}
+#status{margin-top:.6rem;font-size:.85rem;color:var(--muted)}
+#status.err{color:var(--danger)}
+
+label{display:block;font-size:.85rem;color:var(--muted);margin:.7rem 0 .25rem}
+select,input[type=text],input[type=password],textarea{
+  width:100%;padding:.65rem .7rem;border:1px solid var(--line);border-radius:10px;
+  font-size:1rem;background:#fff;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--teal)}
+textarea{min-height:5.5rem;resize:vertical;font-size:1.1rem}
+.row{display:flex;gap:.6rem;flex-wrap:wrap}
+.row>*{flex:1;min-width:130px}
+button.small{
+  padding:.65rem 1rem;border:none;border-radius:10px;background:var(--teal);
+  color:#fff;font-size:.95rem;font-weight:600;cursor:pointer}
+button.small:hover{background:var(--teal-dark)}
+button.small.ghost{background:transparent;color:var(--teal);
+  border:1.5px solid var(--teal)}
+button.small:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.phrase{display:inline-block;margin:.25rem .35rem .25rem 0;padding:.55rem .9rem;
+  background:var(--paper);border:1px solid var(--line);border-radius:999px;
+  font-size:.95rem;cursor:pointer}
+.phrase:hover{border-color:var(--teal);color:var(--teal)}
+.notice{font-size:.83rem;color:var(--muted);line-height:1.5;margin-top:.6rem}
+.notice strong{color:var(--ink)}
+details summary{cursor:pointer;font-weight:600;font-size:.95rem;padding:.2rem 0}
+.badge{display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.05em;
+  text-transform:uppercase;background:var(--paper);border:1px solid var(--line);
+  border-radius:6px;padding:.15rem .45rem;color:var(--muted);vertical-align:2px}
+footer{margin-top:2rem;font-size:.78rem;color:var(--muted);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ============================================================
+     SECTION 2 — PAGE LAYOUT (HTML)
+     Everything the person sees, from top to bottom.
+     ============================================================ -->
+<header>
+  <h1>ClearVoice<span class="dot">.</span></h1>
+  <p>Whisper — and be heard in a clear, natural voice.</p>
+</header>
+
+<!-- 2a. The big talk button -->
+<button id="talkBtn" aria-pressed="false">
+  <span class="pulse" aria-hidden="true"></span><span id="talkLabel">Start listening</span>
+</button>
+
+<!-- 2b. Live transcript of what the app heard -->
+<div class="card" aria-live="polite">
+  <h2>What I heard <span>— tap any line to say it again</span></h2>
+  <div id="transcript"><span id="finalText"></span><span id="interim"></span></div>
+  <div id="status">Ready. Press “Start listening”, then whisper close to the microphone.</div>
+  <div class="row" style="margin-top:.8rem">
+    <button class="small ghost" id="repeatBtn">Say last line again</button>
+    <button class="small ghost" id="clearBtn">Clear</button>
+  </div>
+</div>
+
+<!-- 2c. Type-to-speak: a reliable fallback that always works -->
+<div class="card">
+  <h2>Type to speak <span>— always works, even in loud places</span></h2>
+  <textarea id="typeBox" placeholder="Type here, then press Speak…" aria-label="Type text to speak"></textarea>
+  <div class="row" style="margin-top:.6rem">
+    <button class="small" id="speakTyped">Speak</button>
+    <button class="small ghost" id="savePhrase">Save as quick phrase</button>
+  </div>
+  <div id="phraseShelf" style="margin-top:.7rem" aria-label="Saved quick phrases"></div>
+  <p class="notice">Quick phrases are kept only while this page is open (nothing is stored or sent anywhere).</p>
+</div>
+
+<!-- 2d. Voice settings: pick a voice, adjust speed and pitch -->
+<div class="card">
+  <h2>Voice settings</h2>
+  <label for="voiceSel">Voice (built into this device — free)</label>
+  <select id="voiceSel" aria-label="Choose a voice"></select>
+  <div class="row">
+    <div><label for="rate">Speed <span id="rateVal">1.0</span></label>
+      <input type="range" id="rate" min="0.6" max="1.4" step="0.05" value="1"></div>
+    <div><label for="pitch">Pitch <span id="pitchVal">1.0</span></label>
+      <input type="range" id="pitch" min="0.6" max="1.4" step="0.05" value="1"></div>
+  </div>
+  <button class="small ghost" id="testVoice" style="margin-top:.7rem">Test this voice</button>
+</div>
+
+<!-- 2e. Optional premium voice via ElevenLabs (natural / cloned voice) -->
+<div class="card">
+  <details>
+    <summary>Premium natural voice <span class="badge">optional</span></summary>
+    <p class="notice" style="margin-top:.5rem">
+      For a highly natural voice — including a <strong>clone of your own past voice</strong> —
+      this app can use the ElevenLabs service. Create a free account at elevenlabs.io,
+      upload old recordings of your voice there to create your voice clone, then paste
+      your API key below. <strong>Your key stays on this device in this browser tab and is
+      sent only to ElevenLabs — never to us.</strong>
+    </p>
+    <label for="xiKey">ElevenLabs API key</label>
+    <input type="password" id="xiKey" autocomplete="off" placeholder="Paste key, then press Connect">
+    <div class="row" style="margin-top:.6rem">
+      <button class="small" id="xiConnect">Connect</button>
+    </div>
+    <label for="xiVoiceSel">Premium voice</label>
+    <select id="xiVoiceSel" disabled><option>Connect to load your voices…</option></select>
+    <label style="margin-top:.8rem"><input type="checkbox" id="usePremium" disabled>
+      Use premium voice when speaking</label>
+    <div id="xiStatus" class="notice"></div>
+  </details>
+</div>
+
+<!-- 2f. Tips for noisy environments -->
+<div class="card">
+  <details>
+    <summary>Using ClearVoice in a noisy place</summary>
+    <p class="notice" style="margin-top:.5rem">
+      • Hold the phone so the microphone (usually at the bottom edge) is within
+      5–10&nbsp;cm of your mouth.<br>
+      • A wired or Bluetooth headset with a boom microphone dramatically improves
+      whisper pick-up in noise.<br>
+      • The app automatically asks the device to apply noise suppression, but no
+      technology hears a whisper through loud background noise perfectly — the
+      <strong>Type to speak</strong> box above always works.<br>
+      • Speak in short sentences and pause between them; the app reads each
+      sentence aloud as soon as it is confident.
+    </p>
+  </details>
+</div>
+
+<footer>
+  ClearVoice prototype. Audio is processed by your device's own speech services
+  (and by ElevenLabs only if you connect it). This page stores nothing and has no
+  server of its own. Not a medical device; it does not diagnose or treat any condition.
+</footer>
+</div>
+
+<script>
+/* ============================================================
+   SECTION 3 — APP BEHAVIOUR (JavaScript)
+   ============================================================ */
+"use strict";
+
+/* ---------- 3e (part 1): tiny helpers used everywhere ---------- */
+const $ = (id) => document.getElementById(id);               // shortcut to find a page element
+const setStatus = (msg, isError = false) => {                // show a message under the transcript
+  const s = $("status");
+  s.textContent = msg;
+  s.className = isError ? "err" : "";
+};
+
+/* App "memory" while the page is open. Nothing here is saved or sent anywhere. */
+const state = {
+  listening: false,      // is the microphone currently on?
+  lastSpoken: "",        // the most recent sentence, so "Say again" works
+  phrases: ["Yes please", "No thank you", "One moment please", "Could you repeat that?"],
+  xiKey: null,           // ElevenLabs key (memory only)
+  xiVoices: [],          // list of premium voices once connected
+  audioPlayer: new Audio() // used to play premium audio
+};
+
+/* ============================================================
+   3a — LISTENING TO THE WHISPER (speech recognition)
+   The browser's built-in speech recogniser converts the
+   whispered speech into text. We ask the microphone to apply
+   noise suppression and echo cancellation to help in noisy rooms.
+   ============================================================ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recogniser = null;
+
+function buildRecogniser() {
+  if (!SR) return null;                       // browser doesn't support it (see note below)
+  const r = new SR();
+  r.lang = "en-AU";                           // Australian English
+  r.continuous = true;                        // keep listening across sentences
+  r.interimResults = true;                    // show words as they're being worked out
+
+  // When the recogniser hears something:
+  r.onresult = (event) => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const chunk = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        addFinalLine(chunk.trim());           // sentence finished → show it and speak it
+      } else {
+        interim += chunk;                     // sentence still forming → show in grey italics
+      }
+    }
+    $("interim").textContent = interim ? " " + interim : "";
+  };
+
+  // If something goes wrong (e.g. mic blocked), explain in plain words:
+  r.onerror = (e) => {
+    const reasons = {
+      "not-allowed": "Microphone access was blocked. Allow the microphone in your browser settings, then try again.",
+      "no-speech": "I didn't catch that — try whispering a little closer to the microphone.",
+      "audio-capture": "No microphone was found on this device.",
+      "network": "Speech recognition needs an internet connection on this device."
+    };
+    setStatus(reasons[e.error] || ("Listening problem: " + e.error), e.error !== "no-speech");
+  };
+
+  // Browsers stop listening after a pause. If the person still wants to
+  // listen, quietly restart so the conversation can keep flowing.
+  r.onend = () => { if (state.listening) { try { r.start(); } catch (_) {} } };
+
+  return r;
+}
+
+/* Ask the device for a microphone WITH noise suppression turned on.
+   This "warms up" mic permission and helps whisper pick-up in noise. */
+async function warmUpMicrophone() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true }
+    });
+    // We only needed permission + settings; release the raw stream again.
+    stream.getTracks().forEach(t => t.stop());
+  } catch (_) { /* recogniser will surface a friendly error if mic is blocked */ }
+}
+
+function startListening() {
+  if (!SR) {
+    setStatus("This browser can't do live listening. Please use Chrome, Edge or Safari — or use Type to speak below.", true);
+    return;
+  }
+  if (!recogniser) recogniser = buildRecogniser();
+  warmUpMicrophone().then(() => {
+    try { recogniser.start(); } catch (_) {}
+    state.listening = true;
+    $("talkBtn").classList.add("listening");
+    $("talkBtn").setAttribute("aria-pressed", "true");
+    $("talkLabel").textContent = "Listening… tap to stop";
+    setStatus("Listening. Whisper in short sentences; each one is spoken as soon as it's ready.");
+  });
+}
+
+function stopListening() {
+  state.listening = false;
+  if (recogniser) { try { recogniser.stop(); } catch (_) {} }
+  $("talkBtn").classList.remove("listening");
+  $("talkBtn").setAttribute("aria-pressed", "false");
+  $("talkLabel").textContent = "Start listening";
+  setStatus("Stopped. Press “Start listening” when you're ready.");
+}
+
+$("talkBtn").addEventListener("click", () =>
+  state.listening ? stopListening() : startListening()
+);
+
+/* Add a finished sentence to the transcript and speak it aloud.
+   Each line is tappable so the person can repeat it. */
+function addFinalLine(text) {
+  if (!text) return;
+  const line = document.createElement("div");
+  line.textContent = text;
+  line.style.cursor = "pointer";
+  line.title = "Tap to say this again";
+  line.addEventListener("click", () => speak(text));
+  $("finalText").appendChild(line);
+  state.lastSpoken = text;
+  speak(text);
+}
+
+/* ============================================================
+   3b — SPEAKING ALOUD (free, built-in device voices)
+   Every phone/computer ships with speech voices. We list them,
+   prefer Australian English, and let the person tune speed & pitch.
+   ============================================================ */
+let deviceVoices = [];
+
+function loadVoices() {
+  deviceVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  const sel = $("voiceSel");
+  sel.innerHTML = "";
+  if (!deviceVoices.length) {
+    sel.innerHTML = "<option>No voices found yet — try again in a moment</option>";
+    return;
+  }
+  // Put English voices first, Australian English at the very top.
+  const sorted = [...deviceVoices].sort((a, b) => {
+    const score = v => (v.lang === "en-AU" ? 0 : v.lang.startsWith("en") ? 1 : 2);
+    return score(a) - score(b);
+  });
+  sorted.forEach(v => {
+    const opt = document.createElement("option");
+    opt.value = v.name;
+    opt.textContent = `${v.name} (${v.lang})`;
+    sel.appendChild(opt);
+  });
+}
+if (window.speechSynthesis) {
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices; // voices often load a moment late
+}
+
+/* The one function the whole app uses to say anything aloud.
+   It automatically chooses premium (if connected + ticked) or free. */
+function speak(text) {
+  if (!text) return;
+  state.lastSpoken = text;
+  if ($("usePremium").checked && state.xiKey) {
+    speakPremium(text);                       // Section 3c
+    return;
+  }
+  if (!window.speechSynthesis) {
+    setStatus("This browser can't speak text aloud. Try Chrome, Edge or Safari.", true);
+    return;
+  }
+  window.speechSynthesis.cancel();            // stop anything already talking
+  const u = new SpeechSynthesisUtterance(text);
+  const chosen = deviceVoices.find(v => v.name === $("voiceSel").value);
+  if (chosen) u.voice = chosen;
+  u.rate = parseFloat($("rate").value);
+  u.pitch = parseFloat($("pitch").value);
+  u.onerror = () => setStatus("Couldn't speak that line — please try again.", true);
+  window.speechSynthesis.speak(u);
+}
+
+/* Keep the little numbers beside the sliders up to date */
+$("rate").addEventListener("input", () => $("rateVal").textContent = $("rate").value);
+$("pitch").addEventListener("input", () => $("pitchVal").textContent = $("pitch").value);
+$("testVoice").addEventListener("click", () => speak("Hello, this is my ClearVoice."));
+$("repeatBtn").addEventListener("click", () => {
+  if (state.lastSpoken) speak(state.lastSpoken);
+  else setStatus("Nothing to repeat yet.");
+});
+$("clearBtn").addEventListener("click", () => {
+  $("finalText").innerHTML = ""; $("interim").textContent = "";
+  setStatus("Cleared.");
+});
+
+/* ============================================================
+   3c — PREMIUM NATURAL VOICE (ElevenLabs, optional)
+   If the person pastes their own ElevenLabs key, we fetch their
+   voices (including any clone of their old voice they created on
+   the ElevenLabs website) and use those to speak instead.
+   The key lives only in this tab's memory and is sent only to
+   ElevenLabs over an encrypted connection.
+   ============================================================ */
+$("xiConnect").addEventListener("click", async () => {
+  const key = $("xiKey").value.trim();
+  if (!key) { $("xiStatus").textContent = "Please paste your API key first."; return; }
+  $("xiStatus").textContent = "Connecting…";
+  try {
+    const res = await fetch("https://api.elevenlabs.io/v1/voices", {
+      headers: { "xi-api-key": key }
+    });
+    if (!res.ok) throw new Error("The key wasn't accepted (code " + res.status + ").");
+    const data = await res.json();
+    state.xiKey = key;
+    state.xiVoices = data.voices || [];
+    const sel = $("xiVoiceSel");
+    sel.innerHTML = "";
+    state.xiVoices.forEach(v => {
+      const opt = document.createElement("option");
+      opt.value = v.voice_id;
+      opt.textContent = v.name;
+      sel.appendChild(opt);
+    });
+    sel.disabled = false;
+    $("usePremium").disabled = false;
+    $("usePremium").checked = true;
+    $("xiStatus").textContent = "Connected — " + state.xiVoices.length +
+      " voice(s) available. Your own cloned voice appears here if you created one at elevenlabs.io.";
+  } catch (err) {
+    $("xiStatus").textContent = "Couldn't connect: " + err.message +
+      " Check the key and your internet connection.";
+  }
+});
+
+/* Turn text into premium audio and play it */
+async function speakPremium(text) {
+  const voiceId = $("xiVoiceSel").value;
+  if (!voiceId) { setStatus("Choose a premium voice first.", true); return; }
+  setStatus("Generating premium voice…");
+  try {
+    const res = await fetch(
+      "https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(voiceId), {
+      method: "POST",
+      headers: { "xi-api-key": state.xiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: text,
+        model_id: "eleven_turbo_v2_5",        // fast model → lower lag in conversation
+        voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+      })
+    });
+    if (!res.ok) throw new Error("code " + res.status);
+    const blob = await res.blob();            // the audio file that came back
+    state.audioPlayer.src = URL.createObjectURL(blob);
+    await state.audioPlayer.play();
+    setStatus(state.listening ? "Listening." : "Done.");
+  } catch (err) {
+    setStatus("Premium voice failed (" + err.message + ") — using the free voice instead.", true);
+    // Safety net: fall back to the free voice so the person is never left silent.
+    $("usePremium").checked = false;
+    speak(text);
+    $("usePremium").checked = true;
+  }
+}
+
+/* ============================================================
+   3d — TYPE TO SPEAK + QUICK PHRASES
+   A guaranteed fallback: typing always works, even where
+   listening is impossible (very loud places, unsupported browser).
+   ============================================================ */
+$("speakTyped").addEventListener("click", () => {
+  const t = $("typeBox").value.trim();
+  if (t) speak(t); else setStatus("Type something first, then press Speak.");
+});
+$("typeBox").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {     // Enter = speak, Shift+Enter = new line
+    e.preventDefault();
+    $("speakTyped").click();
+  }
+});
+$("savePhrase").addEventListener("click", () => {
+  const t = $("typeBox").value.trim();
+  if (t && !state.phrases.includes(t)) { state.phrases.push(t); renderPhrases(); }
+});
+function renderPhrases() {
+  const shelf = $("phraseShelf");
+  shelf.innerHTML = "";
+  state.phrases.forEach(p => {
+    const b = document.createElement("button");
+    b.className = "phrase";
+    b.textContent = p;
+    b.addEventListener("click", () => speak(p));
+    shelf.appendChild(b);
+  });
+}
+renderPhrases();
+
+/* ============================================================
+   3e (part 2) — FINAL SAFETY NETS
+   If anything unexpected ever goes wrong anywhere in the app,
+   show a calm message instead of freezing or crashing.
+   ============================================================ */
+window.addEventListener("error", () =>
+  setStatus("Something unexpected happened. The app is still running — please try that action again.", true)
+);
+window.addEventListener("unhandledrejection", () =>
+  setStatus("A background task didn't finish. Please try again.", true)
+);
+</script>
+</body>
+</html>
